@@ -1,0 +1,19 @@
+services:
+  - type: web
+    name: loop-bingo-backend
+    runtime: node
+    plan: free
+    buildCommand: npm ci
+    startCommand: npm start
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
+      - key: NODE_ENV
+        value: production
+      - key: DATABASE_URL
+        sync: false # paste your Neon connection string in the Render dashboard
+      - key: CORS_ORIGIN
+        value: https://bingotesting238.netlify.app
+      - key: TEACHABLE_MACHINE_MODEL_URL
+        value: https://teachablemachine.withgoogle.com/models/BtkIYoKqp/

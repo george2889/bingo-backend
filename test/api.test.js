@@ -154,4 +154,35 @@ test("registration, profile, and logout work", async () => {
   await new Promise((resolve) => server.close(resolve));
 });
 
+test("usernames and emails are unique case-insensitively and login ignores case", async () => {
+  const server = app.listen(0);
+  await new Promise((resolve) => server.once("listening", resolve));
+  const port = server.address().port;
+  const suffix = `${Date.now()}`;
+  const body = {
+    firstName: "Case",
+    username: `CaseUser${suffix}`,
+    email: `Case${suffix}@Example.com`,
+    password: "password123",
+    city: "Lafayette, California",
+  };
+  const post = (url, payload) => fetch(`http://127.0.0.1:${port}${url}`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+
+  assert.equal((await post("/api/auth/register", body)).status, 201);
+  const duplicate = await post("/api/auth/register", {
+    ...body,
+    username: body.username.toLowerCase(),
+    email: `other${suffix}@example.com`,
+  });
+  assert.equal(duplicate.status, 409);
+
+  const login = await post("/api/auth/login", { id: body.email.toUpperCase(), password: "password123" });
+  assert.equal(login.status, 200);
+  await new Promise((resolve) => server.close(resolve));
+});
+
 test.after(() => db.close());

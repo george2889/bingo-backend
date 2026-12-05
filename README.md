@@ -4,7 +4,7 @@ A Node.js API for the Loop recycling frontend.
 
 ## Features
 
-- Persistent SQLite accounts and bearer sessions
+- Persistent Postgres (Neon) accounts and bearer sessions
 - Location and recycling-rule lookup
 - Item search
 - Profile updates
@@ -20,10 +20,25 @@ cp .env.example .env
 npm run dev
 ```
 
-The API runs at `http://localhost:3001` by default.
+The API runs at `http://localhost:3001` by default. Without `DATABASE_URL`, it
+uses an in-memory Postgres (PGlite), so local data resets on restart. Set
+`DATABASE_URL` to a Neon connection string to use a real database.
 Cross-origin requests are enabled for `http://localhost:5173` and
 `https://bingotesting238.netlify.app` by default. Override `CORS_ORIGIN` with a
 comma-separated list of exact origins if needed.
+
+## Deploy (Neon + Render)
+
+1. **Neon**: create a project at neon.com, then copy the **pooled** connection
+   string from *Connect* (host contains `-pooler`, ends with `?sslmode=require`).
+   Tables are created automatically on first start.
+2. **Render**: *New → Blueprint*, pick this repo. Render reads `render.yaml`.
+   When prompted, paste the Neon string as `DATABASE_URL`.
+3. Point the frontend at `https://<your-service>.onrender.com/api`. If the
+   frontend origin changes, update `CORS_ORIGIN` in Render.
+
+Free Render services sleep after inactivity, so the first request can take
+about 30–60 seconds.
 
 ## API
 

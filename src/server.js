@@ -6,7 +6,7 @@ import { mkdirSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { createDatabase } from "./db.js";
+import { createDatabase, isUniqueViolation } from "./db.js";
 import { createToken, hashPassword, verifyPassword } from "./auth.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -16,14 +16,9 @@ const corsOrigin = process.env.CORS_ORIGIN ||
   "http://localhost:5173,https://bingotesting238.netlify.app";
 const teachableMachineModelUrl = process.env.TEACHABLE_MACHINE_MODEL_URL ||
   "https://teachablemachine.withgoogle.com/models/BtkIYoKqp/";
-const databasePath = process.env.DATABASE_PATH
-  ? path.resolve(rootDir, process.env.DATABASE_PATH)
-  : path.resolve(rootDir, "data/loop.sqlite");
-
-mkdirSync(path.dirname(databasePath), { recursive: true });
 mkdirSync(path.resolve(rootDir, "uploads"), { recursive: true });
 
-const db = createDatabase(databasePath);
+const db = await createDatabase(process.env.DATABASE_URL);
 const sortingData = JSON.parse(
   await readFile(path.resolve(rootDir, "src/data/sortingData.json"), "utf8"),
 );
@@ -135,15 +130,15 @@ function publicUser(row) {
   };
 }
 
-function authUser(req, res, next) {
+async function authUser(req, res, next) {
   const authorization = req.get("authorization") || "";
   const token = authorization.startsWith("Bearer ") ? authorization.slice(7) : "";
   if (!token) return res.status(401).json({ error: "Authentication required" });
 
-  const session = db.prepare("SELECT user_id FROM sessions WHERE token = ?").get(token);
-  if (!session) return res.status(401).json({ error: "Invalid or expired session" });
-
-  req.user = db.prepare("SELECT * FROM users WHERE id = ?").get(session.user_id);
+  req.user = await db.one(
+    "SELECT users.* FROM sessions JOIN users ON users.id = sessions.user_id WHERE sessions.token = $1",
+    [token],
+  );
   if (!req.user) return res.status(401).json({ error: "Invalid or expired session" });
   next();
 }
@@ -207,7 +202,7 @@ app.post("/api/lookup", (req, res) => {
   });
 });
 
-app.post("/api/auth/register", (req, res) => {
+app.post("/api/auth/register", async (req, res) => {
   const firstName = String(req.body.firstName || req.body.first_name || "").trim();
   const username = String(req.body.username || "").trim();
   const email = String(req.body.email || "").trim();
@@ -222,43 +217,44 @@ app.post("/api/auth/register", (req, res) => {
 
   const { salt, hash } = hashPassword(password);
   try {
-    const result = db.prepare(`
+    const user = await db.one(`
       INSERT INTO users (first_name, username, email, password_hash, password_salt, city, home_type)
-      VALUES (?, ?, ?, ?, ?, ?, ?)
-    `).run(firstName, username, email, hash, salt, city, homeType);
-    const user = db.prepare("SELECT * FROM users WHERE id = ?").get(Number(result.lastInsertRowid));
+      VALUES ($1, $2, $3, $4, $5, $6, $7)
+      RETURNING *
+    `, [firstName, username, email, hash, salt, city, homeType]);
     const token = createToken();
-    db.prepare("INSERT INTO sessions (token, user_id) VALUES (?, ?)").run(token, user.id);
+    await db.query("INSERT INTO sessions (token, user_id) VALUES ($1, $2)", [token, user.id]);
     res.status(201).json({ token, user: publicUser(user) });
   } catch (error) {
-    if (String(error).includes("UNIQUE constraint failed")) {
+    if (isUniqueViolation(error)) {
       return res.status(409).json({ error: "Username or email is already in use" });
     }
     throw error;
   }
 });
 
-app.post("/api/auth/login", (req, res) => {
+app.post("/api/auth/login", async (req, res) => {
   const id = String(req.body.id || req.body.identifier || "").trim();
   const password = String(req.body.password || "");
   if (!id || !password) return res.status(400).json({ error: "Identifier and password are required" });
 
-  const user = db.prepare(
-    "SELECT * FROM users WHERE username = ? COLLATE NOCASE OR email = ? COLLATE NOCASE",
-  ).get(id, id);
+  const user = await db.one(
+    "SELECT * FROM users WHERE lower(username) = lower($1) OR lower(email) = lower($1) LIMIT 1",
+    [id],
+  );
   if (!user || !verifyPassword(password, user.password_salt, user.password_hash)) {
     return res.status(401).json({ error: "Email, username, or password is incorrect" });
   }
 
   const token = createToken();
-  db.prepare("INSERT INTO sessions (token, user_id) VALUES (?, ?)").run(token, user.id);
+  await db.query("INSERT INTO sessions (token, user_id) VALUES ($1, $2)", [token, user.id]);
   res.json({ token, user: publicUser(user) });
 });
 
-app.post("/api/auth/logout", authUser, (req, res) => {
+app.post("/api/auth/logout", authUser, async (req, res) => {
   const authorization = req.get("authorization") || "";
   const token = authorization.slice(7);
-  db.prepare("DELETE FROM sessions WHERE token = ?").run(token);
+  await db.query("DELETE FROM sessions WHERE token = $1", [token]);
   res.status(204).end();
 });
 
@@ -266,7 +262,7 @@ app.get("/api/auth/me", authUser, (req, res) => {
   res.json({ user: publicUser(req.user) });
 });
 
-app.patch("/api/profile", authUser, (req, res) => {
+app.patch("/api/profile", authUser, async (req, res) => {
   const firstName = String(req.body.firstName || req.body.first_name || req.user.first_name).trim();
   const username = String(req.body.username || req.user.username).trim();
   const email = String(req.body.email || req.user.email).trim();
@@ -280,20 +276,21 @@ app.patch("/api/profile", authUser, (req, res) => {
   }
   if (!locationForCity(city)) return res.status(400).json({ error: "Unknown location" });
 
+  let user;
   try {
-    db.prepare(`
+    user = await db.one(`
       UPDATE users
-      SET first_name = ?, username = ?, email = ?, city = ?, home_type = ?, updated_at = datetime('now')
-      WHERE id = ?
-    `).run(firstName, username, email, city, homeType, req.user.id);
+      SET first_name = $1, username = $2, email = $3, city = $4, home_type = $5, updated_at = now()
+      WHERE id = $6
+      RETURNING *
+    `, [firstName, username, email, city, homeType, req.user.id]);
   } catch (error) {
-    if (String(error).includes("UNIQUE constraint failed")) {
+    if (isUniqueViolation(error)) {
       return res.status(409).json({ error: "Username or email is already in use" });
     }
     throw error;
   }
 
-  const user = db.prepare("SELECT * FROM users WHERE id = ?").get(req.user.id);
   res.json({ user: publicUser(user) });
 });
 
