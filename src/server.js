@@ -15,7 +15,7 @@ const port = Number(process.env.PORT || 3001);
 const corsOrigin = process.env.CORS_ORIGIN ||
   "http://localhost:5173,https://bingotesting238.netlify.app";
 const teachableMachineModelUrl = process.env.TEACHABLE_MACHINE_MODEL_URL ||
-  "https://teachablemachine.withgoogle.com/models/Ih-oYuk1i/";
+  "https://teachablemachine.withgoogle.com/models/BtkIYoKqp/";
 const databasePath = process.env.DATABASE_PATH
   ? path.resolve(rootDir, process.env.DATABASE_PATH)
   : path.resolve(rootDir, "data/loop.sqlite");
@@ -27,6 +27,75 @@ const db = createDatabase(databasePath);
 const sortingData = JSON.parse(
   await readFile(path.resolve(rootDir, "src/data/sortingData.json"), "utf8"),
 );
+
+const modelLabelExamples = new Map([
+  ["Aerosol Can", "Aerosol can"],
+  ["Aluminum Can", "Aluminum can"],
+  ["Aluminum Foil Clean", "Clean aluminum foil"],
+  ["Aluminum Foil with food residue", "Aluminum foil with food residue"],
+  ["Background (nothing in frame)", null],
+  ["Bamboo fork, knife, or spoon (untreated/coated)", "Bamboo fork, knife or spoon (untreated and uncoated)"],
+  ["Bread and pasta", "Bread and pasta"],
+  ["Broken ceramic mug", "Broken ceramic mug"],
+  ["Broken mirror", "Broken mirror"],
+  ["Bubble wrap", "Bubble wrap"],
+  ["Candy Wrapper", "Candy wrapper"],
+  ["Cardboard shipping box", "Cardboard shipping box"],
+  ["Cell phone", "Cell phone"],
+  ["Cereal box", "Cereal box"],
+  ["CFL light bulb", "CFL light bulb"],
+  ["Chip bag", "Chip bag"],
+  ["Coffee pod", "Coffee pod"],
+  ["Cooking oil (large amount)", "Cooking oil (large amount)"],
+  ["Disposable diaper", "Disposable diaper"],
+  ["Egg shells", "Egg shells"],
+  ["Empty metal paint can", "Empty metal paint can"],
+  ["Flexible plastic squeeze pouch", "Flexible plastic squeeze pouch (e.g., GoGo squeeZ)"],
+  ["Foam packing peanuts", "Foam packing peanuts"],
+  ["Foam takeout box", "Foam takeout box"],
+  ["Glass beverage bottle", "Glass beverage bottle"],
+  ["Glass jam jar", "Glass jam jar"],
+  ["Greasy uncoated pizza box", "Greasy uncoated pizza box"],
+  ["Hardcover book", "Hardcover book"],
+  ["Household battery", "Household battery"],
+  ["Large tree stump", "Large tree stump"],
+  ["Lawn clippings", "Lawn clippings"],
+  ["Leaves", "Leaves"],
+  ["Leftover paint", "Leftover paint"],
+  ["Metal pot/pan", "Metal pot/pan"],
+  ["Newspaper", "Newspaper"],
+  ["Old laptop", "Old laptop"],
+  ["Old medication", "Old medication"],
+  ["Palm frond", "Palm fronds"],
+  ["Paper coffee cup", "Paper coffee cup"],
+  ["Paper egg carton (clean)", "Paper egg carton (clean)"],
+  ["Paper napkin", "Paper napkin"],
+  ["Paper receipt", "Paper receipt"],
+  ["Paperback book", "Paperback book"],
+  ["PET berry clamshell", "PET berry clamshell"],
+  ["Pizza box with shiny plastic coating", "Pizza box with shiny plastic coating"],
+  ["Plastic bucket", "Plastic bucket"],
+  ["Plastic clothes hanger", "Plastic clothes hanger"],
+  ["Plastic detergent bottle", "Plastic detergent bottle"],
+  ["Plastic food container", "Plastic food container"],
+  ["Plastic laundry basket", "Plastic laundry basket"],
+  ["Plastic milk jug", "Plastic milk jug"],
+  ["Plastic prescription bottle", "Plastic prescription bottle"],
+  ["Plastic pump top", "Plastic pump top (from soap or lotion bottle)"],
+  ["Plastic shampoo bottle", "Plastic shampoo bottle"],
+  ["Plastic shopping bag", "Plastic shopping bag"],
+  ["Plastic storage box", "Plastic storage box"],
+  ["Plastic water bottle", "Plastic water bottle"],
+  ["Poison oak", "Poison oak"],
+  ["Shelf-stable juice carton", "Shelf-stable juice carton"],
+  ["Shredded paper", "Shredded paper"],
+  ["Small amount of cooking oil left in pan", "Small amount of cooking oil left in a pan"],
+  ["Small solid plastic toy", "Small solid plastic toy"],
+  ["Tin food can", "Tin food can"],
+  ["Uncoated paper plate", "Uncoated paper plate"],
+  ["Used medical needle", "Used medical needle"],
+  ["Used motor oil", "Used motor oil"],
+]);
 
 const app = express();
 app.use(helmet());
@@ -110,7 +179,7 @@ app.get("/api/scanner/config", (_req, res) => {
     modelUrl: teachableMachineModelUrl.endsWith("/")
       ? teachableMachineModelUrl
       : `${teachableMachineModelUrl}/`,
-    classLabels: ["aerosol_can", "aluminum_can", "bread_pasta", "cell_phone"],
+    classLabels: Array.from(modelLabelExamples.keys()),
   });
 });
 
@@ -228,13 +297,6 @@ app.patch("/api/profile", authUser, (req, res) => {
   res.json({ user: publicUser(user) });
 });
 
-const modelLabelExamples = new Map([
-  ["aerosol_can", "Aerosol can"],
-  ["aluminum_can", "Aluminum can"],
-  ["bread_pasta", "Bread and pasta"],
-  ["cell_phone", "Cell phone"],
-]);
-
 app.post("/api/scans", upload.single("photo"), (req, res) => {
   const city = String(req.body.city || req.query.city || "Lafayette, California");
   const homeType = String(req.body.homeType || req.body.home_type || "");
@@ -254,9 +316,12 @@ app.post("/api/scans", upload.single("photo"), (req, res) => {
     return res.status(400).json({ error: "Prediction probability must be between 0 and 1" });
   }
 
+  if (!modelLabelExamples.has(className)) {
+    return res.status(422).json({ error: "The model prediction is not a supported class" });
+  }
   const itemExample = modelLabelExamples.get(className);
   if (!itemExample) {
-    return res.status(422).json({ error: "The model prediction is not a supported class" });
+    return res.status(422).json({ error: "No sortable item was recognized in the image" });
   }
 
   const location = locationForCity(city);

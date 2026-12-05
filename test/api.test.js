@@ -55,13 +55,30 @@ test("scanner resolves Teachable Machine predictions to local sorting rules", as
 
   const config = await fetch(`http://127.0.0.1:${port}/api/scanner/config`);
   assert.equal(config.status, 200);
-  assert.equal((await config.json()).modelUrl, "https://teachablemachine.withgoogle.com/models/Ih-oYuk1i/");
+  const scannerConfig = await config.json();
+  assert.equal(scannerConfig.modelUrl, "https://teachablemachine.withgoogle.com/models/BtkIYoKqp/");
+  assert.equal(scannerConfig.classLabels.length, 66);
+  assert.ok(scannerConfig.classLabels.includes("Background (nothing in frame)"));
+
+  for (const className of scannerConfig.classLabels.filter(
+    (label) => label !== "Background (nothing in frame)",
+  )) {
+    const mappedScan = await fetch(`http://127.0.0.1:${port}/api/scans`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ className, city: "Lafayette, California" }),
+    });
+    assert.equal(mappedScan.status, 201, `${className} should map to a catalog item and rule`);
+    const mappedResult = await mappedScan.json();
+    assert.ok(mappedResult.item, `${className} should return its catalog item`);
+    assert.ok(mappedResult.rule, `${className} should return a local sorting rule`);
+  }
 
   const scan = await fetch(`http://127.0.0.1:${port}/api/scans`, {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({
-      className: "bread_pasta",
+      className: "Bread and pasta",
       probability: 0.94,
       city: "Lafayette, California",
     }),
@@ -84,6 +101,23 @@ test("scanner rejects unsupported model classes instead of guessing an item", as
     body: JSON.stringify({ className: "unknown", city: "Lafayette, California" }),
   });
   assert.equal(response.status, 422);
+  await new Promise((resolve) => server.close(resolve));
+});
+
+test("scanner does not assign a sorting rule to the model background class", async () => {
+  const server = app.listen(0);
+  await new Promise((resolve) => server.once("listening", resolve));
+  const port = server.address().port;
+  const response = await fetch(`http://127.0.0.1:${port}/api/scans`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({
+      className: "Background (nothing in frame)",
+      city: "Lafayette, California",
+    }),
+  });
+  assert.equal(response.status, 422);
+  assert.equal((await response.json()).error, "No sortable item was recognized in the image");
   await new Promise((resolve) => server.close(resolve));
 });
 

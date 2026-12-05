@@ -46,7 +46,9 @@ Send authenticated requests with `Authorization: Bearer <token>`.
 The scanner model runs in the browser. Load the `modelUrl` from
 `GET /api/scanner/config`, pass the top prediction's `className` and `probability`
 to `POST /api/scans` along with the user's `city` and optional `homeType`. The
-current model labels map to these catalog items: `aerosol_can`, `aluminum_can`,
-`bread_pasta`, and `cell_phone`. Unsupported labels are rejected rather than
-being treated as another item. A photo may optionally be included as multipart
-field `photo`.
+configured model is
+`https://teachablemachine.withgoogle.com/models/BtkIYoKqp/`; the scanner config
+endpoint lists all of its class labels. The labels map to their matching catalog
+examples. The model's background/no-item class and unknown labels are rejected
+rather than assigned a sorting rule. A photo may optionally be included as
+multipart field `photo`.
