@@ -23,7 +23,7 @@ npm run dev
 The API runs at `http://localhost:3001` by default. Without `DATABASE_URL`, it
 uses an in-memory Postgres (PGlite), so local data resets on restart. Set
 `DATABASE_URL` to a Neon connection string to use a real database.
-Cross-origin requests are enabled for `http://localhost:5173` and
+Cross-origin requests are enabled for `http://localhost:5173`, `http://localhost:8443` and
 `https://bingotesting238.netlify.app` by default. Override `CORS_ORIGIN` with a
 comma-separated list of exact origins if needed.
 

@@ -13,7 +13,7 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const rootDir = path.resolve(__dirname, "..");
 const port = Number(process.env.PORT || 3001);
 const corsOrigin = process.env.CORS_ORIGIN ||
-  "http://localhost:5173,https://bingotesting238.netlify.app";
+  "http://localhost:5173,http://localhost:8443,https://bingotesting238.netlify.app";
 const teachableMachineModelUrl = process.env.TEACHABLE_MACHINE_MODEL_URL ||
   "https://teachablemachine.withgoogle.com/models/BtkIYoKqp/";
 mkdirSync(path.resolve(rootDir, "uploads"), { recursive: true });
@@ -276,14 +276,23 @@ app.patch("/api/profile", authUser, async (req, res) => {
   }
   if (!locationForCity(city)) return res.status(400).json({ error: "Unknown location" });
 
+  const newPassword = req.body.password;
+  if (newPassword !== undefined && newPassword !== "" && !validatePassword(newPassword)) {
+    return res.status(400).json({ error: "Use at least 8 characters and include a number" });
+  }
+  const { salt, hash } = newPassword
+    ? hashPassword(newPassword)
+    : { salt: req.user.password_salt, hash: req.user.password_hash };
+
   let user;
   try {
     user = await db.one(`
       UPDATE users
-      SET first_name = $1, username = $2, email = $3, city = $4, home_type = $5, updated_at = now()
-      WHERE id = $6
+      SET first_name = $1, username = $2, email = $3, city = $4, home_type = $5,
+          password_hash = $6, password_salt = $7, updated_at = now()
+      WHERE id = $8
       RETURNING *
-    `, [firstName, username, email, city, homeType, req.user.id]);
+    `, [firstName, username, email, city, homeType, hash, salt, req.user.id]);
   } catch (error) {
     if (isUniqueViolation(error)) {
       return res.status(409).json({ error: "Username or email is already in use" });

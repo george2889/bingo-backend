@@ -146,6 +146,21 @@ test("registration, profile, and logout work", async () => {
   });
   assert.equal(me.status, 200);
 
+  const profile = await fetch(`http://127.0.0.1:${port}/api/profile`, {
+    method: "PATCH",
+    headers: { "content-type": "application/json", authorization: `Bearer ${auth.token}` },
+    body: JSON.stringify({ city: "Berkeley, California", homeType: "duplex", password: "newpassword456" }),
+  });
+  assert.equal(profile.status, 200);
+  assert.equal((await profile.json()).user.city, "Berkeley, California");
+
+  const relogin = await fetch(`http://127.0.0.1:${port}/api/auth/login`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ id: `tester${suffix}`, password: "newpassword456" }),
+  });
+  assert.equal(relogin.status, 200);
+
   const logout = await fetch(`http://127.0.0.1:${port}/api/auth/logout`, {
     method: "POST",
     headers: { authorization: `Bearer ${auth.token}` },
